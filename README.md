@@ -1,4 +1,4 @@
-# VMagicMirror Patches
+# VMagicMirror Patches — Bone Motion, Wind Filter, MSAA & Exit Fix
 
 [简体中文](README.zh-CN.md)
 

@@ -1,4 +1,4 @@
-# VMagicMirror Patches
+# VMagicMirror Patches — 骨骼动画、分部位防风、MSAA 与退出修复
 
 [English](README.md)
 
