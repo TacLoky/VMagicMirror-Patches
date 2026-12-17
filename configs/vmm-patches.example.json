@@ -1,0 +1,25 @@
+{
+  "logging": false,
+  "boneMotion": {
+    "enabled": true,
+    "file": "bone-motion.json",
+    "clips": []
+  },
+  "windFilter": {
+    "enabled": true,
+    "modelNames": [],
+    "excludeBonePrefixes": ["breast_"]
+  },
+  "jawResponse": {
+    "enabled": true,
+    "deadzone": 0.04,
+    "gamma": 1.6,
+    "customExpressions": ["JawOpen"]
+  },
+  "antiAlias": {
+    "enabled": true,
+    "msaa": 8,
+    "renderScale": 1.0,
+    "followAppStyle": false
+  }
+}

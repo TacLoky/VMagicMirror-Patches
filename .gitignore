@@ -1,0 +1,14 @@
+.cache/
+*.dll
+*.exe
+*.pdb
+*.bak
+*.log
+*.nupkg
+*.vrm
+*.tmp
+temp/
+tmp/
+bin/
+obj/
+.vs/
