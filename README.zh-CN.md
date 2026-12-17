@@ -16,6 +16,7 @@
 | `AntiAlias` | 设置 URP 渲染倍率，为渲染管线、相机和 Spout 纹理设置硬件支持的 MSAA。高倍率会增加 GPU 和显存开销。 |
 | `IpcDelay` | 默认将 Unity 端三处共享内存轮询等待从 1 毫秒改为 8 毫秒。较长的等待可以减少唤醒次数，但可能增加延迟。 |
 | `ConfigExitFix` | 退出时，若设备轮询确实收到取消请求，则正常结束。其他异常仍走原有错误处理路径。 |
+| `ConfigTab` | 在控制面板主窗口增加与首页同级的 **Patches** 选项卡。默认包含在 `All` 中，也可通过 `-Modules ConfigTab` 单独安装。 |
 
 ## 快速开始
 
@@ -40,6 +41,12 @@ $app = 'C:\Apps\VMagicMirror'
 
 ## 配置
 
+打开 VMagicMirror 控制面板主窗口 → **Patches**。**保存后完全退出并重启 VMagicMirror 生效**，不支持热重载。“重新加载”会放弃未保存的修改，“打开配置目录”可查看共用配置。界面跟随 Windows 界面语言（中文，其他语言显示英文）。未安装的模块不可操作。只安装选项卡不会修改 Unity 程序集。
+
+- 在 `VmmPatches` 目录下浏览选择动作 JSON，或输入相对路径。内嵌的 `clips` 优先。防风排除骨骼前缀用英文逗号分隔。
+- 下颌曲线预设的 `(deadzone, gamma)` 分别为默认 `(0.04, 1.6)`、线性 `(0, 1)`、柔和起始 `(0.08, 2)`；不改选项即可保留自定义数值。MSAA 可选 `1/2/4/8`，RenderScale 范围 `0.5–2`（用英文小数点），仍遵循 `followAppStyle`。
+- 保存保留其他字段；文件不可读、JSON 无效或已被外部修改时拒绝覆盖，请修复后重新加载。保留完整的 v5.3.0 `ConfigApp` 目录：安装脚本用 Framework `csc.exe` 引用其中自带的 .NET 8 WPF、System.Text.Json 和 System.Reflection.Metadata 程序集，按需编译 `VmmPatches.ConfigUi.dll`。主窗口显式加载此 DLL，不改 BAML 或依赖清单。若未出现选项卡，可查看 `ConfigApp\ConfigTab.log`。
+
 编辑 `<AppDir>\VmmPatches\vmm-patches.json` 后重启应用。安装脚本仅在文件不存在时复制[示例配置](configs/vmm-patches.example.json)。配置缺失或无法读取时使用默认值。每个运行时模块都有 `enabled` 开关，默认为 `true`；开关不能安装尚未注入的钩子。
 
 | 配置项 | 默认值和含义 |
@@ -54,7 +61,7 @@ $app = 'C:\Apps\VMagicMirror'
 | `antiAlias.msaa` / `renderScale` | `8`（支持 `1`、`2`、`4`、`8`，`1` 表示关闭 MSAA）/ `1.0`（限制在 `0.5–2.0`）。 |
 | `antiAlias.followAppStyle` | `false` 时强制使用 `msaa`。设为 `true` 后，收到应用样式 `0/1/2/3` 时分别请求 `1/2/4/8` 倍采样。 |
 
-`IpcDelay` 和 `ConfigExitFix` 只修改 IL，不通过 JSON 设置。可重新执行 `-Modules IpcDelay -IpcDelayMs 8` 调整延迟，取值为 `1–16` 的整数，单位为毫秒。
+`ipcDelay.enabled` 默认为 `true`（采用安装时的延迟），设为 `false` 后下次启动恢复原版 1 毫秒等待。旧版常量补丁升级或重新调节延迟时，执行 `-Modules IpcDelay,ConfigTab -IpcDelayMs 8`，请指定希望使用的 `1–16` 毫秒整数。升级前仍使用旧常量，开关不可用。现在单独安装 IPC 也会编译 `VmmPatches.Runtime.dll`。`ConfigExitFix` 仍只修改 IL。
 
 ### 自定义骨骼动画
 
@@ -70,11 +77,13 @@ $app = 'C:\Apps\VMagicMirror'
 .\scripts\Restore-Backup.ps1 -AppDir $app
 ```
 
-脚本从现有的 `Assembly-CSharp.dll.vmm-patches.bak` 和 `VMagicMirrorConfig.dll.vmm-patches.bak` 还原文件、核对哈希，并移除 `VmmPatches.Runtime.dll`。默认保留备份及配置。**`-RemoveConfig` 会删除整个 `VmmPatches` 目录**，包括动作文件和日志。
+脚本从现有的 `Assembly-CSharp.dll.vmm-patches.bak` 和 `VMagicMirrorConfig.dll.vmm-patches.bak` 还原文件、核对哈希，并移除 `VmmPatches.Runtime.dll` 和 `ConfigApp\VmmPatches.ConfigUi.dll`。默认保留备份及配置。**`-RemoveConfig` 会删除整个 `VmmPatches` 目录**，包括动作文件和日志。
 
 仅验证过 v5.3.0。请勿混用第三方程序集修改，也不要跨版本复用备份。**升级前先还原**，再删除旧的 `.vmm-patches.bak` 文件或移至安装目录之外归档。备份丢失或版本不符时，请从干净的应用副本重新开始。遇到不支持的 IL 结构时，工具可能停止操作，而不会猜测注入位置。
 
 ## 验证
+
+STA 探针在设计模式下构造真实主窗口，不显示窗口，只在临时副本的 HandTrackingViewModel 中绕过设备初始化。测试会选中标签，检查输入校验、保存重读、未知字段及模块可用性，不等同于完整启动或可视布局检查。
 
 ```powershell
 .\tests\Verify-Patches.ps1 -SourceAppDir $app

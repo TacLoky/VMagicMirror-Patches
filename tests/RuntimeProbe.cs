@@ -18,16 +18,19 @@ internal static class RuntimeProbe
             string path = Path.Combine(args[0], new AssemblyName(e.Name).Name + ".dll");
             return File.Exists(path) ? Assembly.LoadFrom(path) : null;
         };
-        try { Run(args[1]); return 0; }
+        try { Run(args[1], args.Length > 2); return 0; }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
     }
 
-    private static void Run(string example)
+    private static void Run(string example, bool disabled)
     {
         var config = PatchConfig.Parse("{\"antiAlias\":{\"msaa\":4,\"renderScale\":3},\"jawResponse\":{\"gamma\":2}}");
         Check(config.antiAlias.msaa == 4 && config.antiAlias.renderScale == 2 && config.jawResponse.gamma == 2, "JSON");
         Check(PatchConfig.Parse("{").antiAlias.msaa == 8, "invalid JSON defaults");
         Check(PatchConfig.Instance.logging, "read installed config");
+        Check(PatchConfig.PollDelay(6) == (disabled ? 1 : 6) && PatchConfig.PollDelay(16) == (disabled ? 1 : 16), "IPC switch");
+        Console.WriteLine("PASS IPC delay: " + PatchConfig.PollDelay(6) + " ms");
+        if (disabled) return;
         Check(Object.ReferenceEquals(PatchConfig.Instance, PatchConfig.Instance), "config singleton");
         Console.WriteLine("PASS config parsing, file loading and defaults");
 

@@ -9,7 +9,7 @@ internal sealed class Program
 {
     private const string Runtime = "VmmPatches.Runtime";
     private static readonly string[] Features = {
-        "--bone-motion", "--wind-filter", "--jaw-response", "--anti-alias", "--ipc-delay", "--config-exit-fix"
+        "--bone-motion", "--wind-filter", "--jaw-response", "--anti-alias", "--ipc-delay", "--config-exit-fix", "--config-tab"
     };
     private readonly HashSet<string> selected = new HashSet<string>();
     private int delay = 8;
@@ -50,12 +50,73 @@ internal sealed class Program
         {
             string managed = Directory.GetDirectories(root, "*_Data")
                 .Select(d => Path.Combine(d, "Managed")).Single(d => File.Exists(Path.Combine(d, "Assembly-CSharp.dll")));
-            using (runtime = Features.Take(4).Any(selected.Contains)
-                ? ModuleDefinition.ReadModule(Path.Combine(managed, Runtime + ".dll")) : null)
+            using (runtime = ModuleDefinition.ReadModule(Path.Combine(managed, Runtime + ".dll")))
                 Process(Path.Combine(managed, "Assembly-CSharp.dll"), PatchApp);
         }
-        if (selected.Contains("--config-exit-fix"))
-            Process(Path.Combine(root, "ConfigApp", "VMagicMirrorConfig.dll"), PatchExit);
+        string config = Path.Combine(root, "ConfigApp");
+        if (selected.Contains("--config-exit-fix") || selected.Contains("--config-tab"))
+            Process(Path.Combine(config, "VMagicMirrorConfig.dll"), delegate {
+                if (selected.Contains("--config-exit-fix")) PatchExit();
+                if (selected.Contains("--config-tab"))
+                    using (var ui = ModuleDefinition.ReadModule(Path.Combine(config, "VmmPatches.ConfigUi.dll")))
+                        PatchTab(ui);
+            });
+    }
+
+    private void PatchTab(ModuleDefinition ui)
+    {
+        var window = module.GetType("Baku.VMagicMirrorConfig.View.MainWindow");
+        var field = window.Fields.Single(f => f.Name == "MainTabControl" && f.FieldType.FullName == "Dragablz.TabablzControl");
+        var ctor = window.Methods.Single(m => m.IsConstructor && !m.IsStatic && !m.HasParameters);
+        var init = ctor.Body.Instructions.Single(i => i.OpCode == OpCodes.Call &&
+            i.Operand.ToString() == "System.Void " + window.FullName + "::InitializeComponent()");
+        var editor = ui.GetType("VmmPatches.ConfigUi.Editor");
+        Require(editor.IsPublic && editor.Methods.Count(m => m.Name == "Attach" && m.IsPublic && m.IsStatic &&
+            m.Parameters.Count == 1 && m.Parameters[0].ParameterType.FullName == "System.Object") == 1,
+            "Invalid ConfigTab entry point");
+        var source = editor.Methods.Single(m => m.Name == "LoadPatches");
+        var loader = window.Methods.SingleOrDefault(m => m.Name == source.Name);
+        if (loader == null)
+        {
+            Change("MainWindow.MainTabControl: Patches");
+            loader = new MethodDefinition(source.Name, MethodAttributes.Private | MethodAttributes.Static, module.TypeSystem.Void);
+            loader.Parameters.Add(new ParameterDefinition(module.TypeSystem.Object));
+            window.Methods.Add(loader);
+            // Copy only the dependency-free bootstrap. The bundled host does not probe
+            // arbitrary DLLs absent from deps.json; load the editor explicitly.
+            foreach (var v in source.Body.Variables)
+                loader.Body.Variables.Add(new VariableDefinition(module.ImportReference(v.VariableType)));
+            loader.Body.InitLocals = source.Body.InitLocals;
+            foreach (var i in source.Body.Instructions)
+            {
+                var copy = Instruction.Create(OpCodes.Nop);
+                copy.Offset = i.Offset;
+                copy.OpCode = i.OpCode;
+                copy.Operand = i.Operand is MethodReference ? module.ImportReference((MethodReference)i.Operand) :
+                    i.Operand is TypeReference ? module.ImportReference((TypeReference)i.Operand) : i.Operand;
+                loader.Body.Instructions.Add(copy);
+            }
+            Func<Instruction, Instruction> map = i => i == null ? null : loader.Body.Instructions[source.Body.Instructions.IndexOf(i)];
+            foreach (var i in loader.Body.Instructions)
+                if (i.Operand is Instruction) i.Operand = map((Instruction)i.Operand);
+            foreach (var h in source.Body.ExceptionHandlers)
+                loader.Body.ExceptionHandlers.Add(new ExceptionHandler(h.HandlerType) {
+                    TryStart = map(h.TryStart), TryEnd = map(h.TryEnd), HandlerStart = map(h.HandlerStart),
+                    HandlerEnd = map(h.HandlerEnd), CatchType = module.ImportReference(h.CatchType)
+                });
+            var il = ctor.Body.GetILProcessor();
+            var before = init.Next;
+            il.InsertBefore(before, il.Create(OpCodes.Ldarg_0));
+            il.InsertBefore(before, il.Create(OpCodes.Ldfld, field));
+            il.InsertBefore(before, il.Create(OpCodes.Call, loader));
+        }
+        Require(loader.IsStatic && loader.Parameters.Count == 1 && loader.Parameters[0].ParameterType.FullName == "System.Object" &&
+            init.Next.OpCode == OpCodes.Ldarg_0 && init.Next.Next.OpCode == OpCodes.Ldfld &&
+            init.Next.Next.Operand == field && init.Next.Next.Next.OpCode == OpCodes.Call &&
+            init.Next.Next.Next.Operand == loader && ctor.Body.Instructions.Count(i => i.Operand == loader) == 1 &&
+            loader.Body.ExceptionHandlers.Count == 2 &&
+            loader.Body.Instructions.Select(i => i.ToString()).SequenceEqual(source.Body.Instructions.Select(i => i.ToString())),
+            "Invalid ConfigTab bootstrap");
     }
 
     private void Process(string path, Action patch)
@@ -214,15 +275,19 @@ internal sealed class Program
             {
                 var field = call.Previous;
                 var value = field.Previous.Previous;
+                var hook = Instruction.Create(OpCodes.Call, Hook("PatchConfig", "PollDelay"));
+                bool installed = Same(value, hook);
+                if (installed) value = value.Previous;
                 Require(field.OpCode == OpCodes.Ldfld && ((FieldReference)field.Operand).FieldType.FullName ==
                     "System.Threading.CancellationToken" && field.Previous.OpCode == OpCodes.Ldarg_0, "Unexpected IPC token");
                 int old = DelayConstant(value);
                 Require(old >= 1 && old <= 16, "Unexpected delay constant");
-                if (old == delay) continue;
+                if (installed && old == delay) continue;
                 Change(name + ": " + old + " -> " + delay + " ms");
                 WidenBranches(method.Body);
                 value.OpCode = OpCodes.Ldc_I4_S;
                 value.Operand = (sbyte)delay;
+                if (!installed) method.Body.GetILProcessor().InsertAfter(value, hook);
             }
         }
     }

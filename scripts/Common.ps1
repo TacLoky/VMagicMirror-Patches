@@ -14,9 +14,19 @@ function Get-AppLayout([string]$Directory) {
         Managed = $managed[0]
         App = "$($managed[0])\Assembly-CSharp.dll"
         Config = "$root\ConfigApp\VMagicMirrorConfig.dll"
+        Ui = "$root\ConfigApp\VmmPatches.ConfigUi.dll"
         Runtime = "$($managed[0])\VmmPatches.Runtime.dll"
         Settings = "$root\VmmPatches"
     }
+}
+
+function Get-UiReferences([string]$Config) {
+    'System.Private.CoreLib','System.Runtime','System.Text.Json','PresentationFramework',
+    'WindowsBase','PresentationCore','System.Xaml','System.Memory','System.ComponentModel','System.ComponentModel.Primitives',
+    'System.ComponentModel.TypeConverter','System.ObjectModel','System.Collections','System.Linq',
+    'System.Diagnostics.Process','System.Reflection.Metadata','System.Collections.Immutable',
+    'System.Private.Uri','System.Console','System.Threading','System.Runtime.Extensions' |
+        ForEach-Object { "$Config\$_.dll" }
 }
 
 function Get-Compiler {

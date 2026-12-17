@@ -16,6 +16,7 @@ Use a clean, writable copy first. Keep an untouched installation and check the a
 | `AntiAlias` | Sets URP render scale and hardware-limited MSAA for the pipeline, cameras and Spout texture. Higher settings cost GPU time and memory. |
 | `IpcDelay` | Changes three Unity-side shared-memory polling waits from 1 ms to 8 ms by default. Longer waits can reduce wakeups at the cost of latency. |
 | `ConfigExitFix` | Treats cancellation of device polling during shutdown as normal completion. Other exceptions still take the original failure path. |
+| `ConfigTab` | Adds **Patches** beside Home in the main control panel. Included in `All`; install separately with `-Modules ConfigTab`. |
 
 ## Quick start
 
@@ -40,6 +41,12 @@ The script backs up each affected DLL once, checks the rewritten IL before repla
 
 ## Configuration
 
+Open the main VMagicMirror control panel → **Patches**. **Save, then fully exit and restart VMagicMirror**; there is no hot reload. Reload discards unsaved edits; Open folder shows the shared settings directory. Labels follow Windows UI culture (Chinese or English fallback). Uninstalled hooks are disabled. Installing only the tab does not patch Unity.
+
+- Browse for a motion JSON under `VmmPatches`, or enter its relative path. Inline `clips` take precedence. Separate excluded wind prefixes with English commas.
+- Jaw presets use `(deadzone, gamma)` = default `(0.04, 1.6)`, linear `(0, 1)` or gentle onset `(0.08, 2)`. Leave the selection alone to retain custom values. Choose MSAA `1/2/4/8` and RenderScale `0.5–2` (decimal point); `followAppStyle` still applies.
+- Saving retains other fields and refuses unreadable, invalid or externally changed JSON. Fix the file and reload before retrying. Keep the entire v5.3.0 `ConfigApp` directory: the installer compiles `VmmPatches.ConfigUi.dll` on demand against its bundled .NET 8 WPF, System.Text.Json and System.Reflection.Metadata assemblies using Framework `csc.exe`. The main window loads it explicitly without editing BAML or the dependency manifest. If the tab is skipped, check `ConfigApp\ConfigTab.log`.
+
 Edit `<AppDir>\VmmPatches\vmm-patches.json` and restart the app. The installer seeds [the example](configs/vmm-patches.example.json) only if absent. Missing or unreadable settings fall back to defaults. Each runtime section has an `enabled` switch (default `true`); a switch cannot install a missing hook.
 
 | Key | Default and meaning |
@@ -54,7 +61,7 @@ Edit `<AppDir>\VmmPatches\vmm-patches.json` and restart the app. The installer s
 | `antiAlias.msaa` / `renderScale` | `8` (choose `1`, `2`, `4`, `8`; `1` disables MSAA) / `1.0` (clamped to `0.5–2.0`). |
 | `antiAlias.followAppStyle` | `false` enforces `msaa`. With `true`, app styles `0/1/2/3` request `1/2/4/8` samples once a style is received. |
 
-`IpcDelay` and `ConfigExitFix` are IL-only modules, not JSON settings. Reapply `-Modules IpcDelay -IpcDelayMs 8` to retune the delay (integer `1–16`).
+`ipcDelay.enabled` defaults to `true` (use the installed delay); `false` restores the stock 1 ms waits on next launch. Reapply `-Modules IpcDelay,ConfigTab -IpcDelayMs 8` to upgrade an older constant-only patch or retune it (specify your preferred integer `1–16` ms). Until upgraded, the old constant remains active and the switch is unavailable. IPC alone now also builds `VmmPatches.Runtime.dll`. `ConfigExitFix` remains IL-only.
 
 ### Custom motion
 
@@ -70,11 +77,13 @@ Close both processes, then run:
 .\scripts\Restore-Backup.ps1 -AppDir $app
 ```
 
-This restores `Assembly-CSharp.dll.vmm-patches.bak` and `VMagicMirrorConfig.dll.vmm-patches.bak` where present, verifies the hashes and removes `VmmPatches.Runtime.dll`. Backups and configuration remain. **`-RemoveConfig` deletes the entire `VmmPatches` directory**, including motion files and logs.
+This restores `Assembly-CSharp.dll.vmm-patches.bak` and `VMagicMirrorConfig.dll.vmm-patches.bak` where present, verifies the hashes and removes `VmmPatches.Runtime.dll` and `ConfigApp\VmmPatches.ConfigUi.dll`. Backups and configuration remain. **`-RemoveConfig` deletes the entire `VmmPatches` directory**, including motion files and logs.
 
 Only v5.3.0 has been tested. Do not mix third-party rewrites or reuse backups across versions. Restore **before** upgrading, then remove or archive the old `.vmm-patches.bak` files outside the installation. If a backup is missing or from another version, start over with a clean app copy. An unsupported IL layout can cause the patcher to stop rather than guess.
 
 ## Verification
+
+The STA probe constructs the actual MainWindow in design mode without showing it, bypassing device initialization in the temporary HandTrackingViewModel. It selects the tab and exercises validation, save/reload, unknown fields and module availability. This is not a full application startup or a visual layout test.
 
 ```powershell
 .\tests\Verify-Patches.ps1 -SourceAppDir $app

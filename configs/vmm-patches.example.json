@@ -1,5 +1,6 @@
 {
   "logging": false,
+  "ipcDelay": { "enabled": true },
   "boneMotion": {
     "enabled": true,
     "file": "bone-motion.json",

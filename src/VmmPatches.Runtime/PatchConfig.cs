@@ -7,6 +7,9 @@ namespace VmmPatches.Runtime
     public sealed class PatchConfig
     {
         public bool logging;
+        public Switch ipcDelay = new Switch();
+        public sealed class Switch { public bool enabled = true; }
+        public static int PollDelay(int installed) { return Instance.ipcDelay.enabled ? installed : 1; }
         public MotionOptions boneMotion = new MotionOptions();
         public WindOptions windFilter = new WindOptions();
         public JawOptions jawResponse = new JawOptions();
